@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <title>Звіт про вступну кампанію</title>
+    <link rel="stylesheet" href="report.css">
+</head>
+<body>
+    <main class="shell">
+        <section class="hero">
+            <h1>Звіт про вступну кампанію</h1>
+            <div class="subtitle">
+                Дані згруповано двома способами. Точна
+                ідентичність — це нормалізоване ПІБ разом із
+                повним набором предметів і балів. Окремо
+                показано кількість унікальних ПІБ та випадки,
+                де однакове ПІБ має кілька наборів результатів.
+            </div>
+            <div class="stats" id="stats"></div>
+            <div class="subtitle" id="generated"></div>
+            <div class="subtitle" id="mergeStatus" hidden></div>
+            <div class="hero-actions">
+                <button id="openPresentation"
+                        class="presentation-button"
+                        type="button">
+                    Відкрити презентаційні дані
+                </button>
+            </div>
+            <div class="credit">
+                Подяка за допомогу з даними:
+                <strong>Yegor Isakov</strong>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="method-grid">
+                <div class="method-card">
+                    <strong>Точні ідентичності</strong><br>
+                    ПІБ + точний набір предметів і балів.
+                    Трипредметні результати підтримуються так
+                    само, як чотирипредметні.
+                </div>
+                <div class="method-card">
+                    <strong>Унікальні ПІБ</strong><br>
+                    Нижча оцінка кількості людей. Вона може
+                    помилково об’єднати різних тезок.
+                </div>
+                <div class="method-card">
+                    <strong>Пояснювана оцінка схожості</strong><br>
+                    Враховуються стабільна частина анонімного
+                    ID, ім’я, результати та розподіл
+                    пріоритетів.
+                </div>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="controls">
+                <label class="merge-control" for="mergeSimilar">
+                    <input id="mergeSimilar" type="checkbox">
+                    <span>
+                        <strong>
+                            Об’єднувати дуже схожі профілі
+                            (від 85%)
+                        </strong>
+                        <small>
+                            Змінює відображення та статистику
+                        </small>
+                    </span>
+                </label>
+                <div class="control-field search-field">
+                    <label for="search">Пошук</label>
+                    <input id="search"
+                           type="search"
+                           placeholder="ПІБ, ID, заклад або спеціальність">
+                </div>
+                <div class="control-field">
+                    <label for="institutionFilter">Заклад освіти</label>
+                    <select id="institutionFilter">
+                        <option value="">Усі заклади</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="specialityFilter">Спеціальність</label>
+                    <select id="specialityFilter">
+                        <option value="">Усі спеціальності</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="studyFormFilter">Форма навчання</label>
+                    <select id="studyFormFilter">
+                        <option value="">Усі форми</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="fundingFilter">Фінансування</label>
+                    <select id="fundingFilter">
+                        <option value="all">Будь-яке</option>
+                        <option value="budget">Є бюджет</option>
+            <option value="contract">Контракт / без бюджету</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="priorityFilter">Пріоритет</label>
+                    <select id="priorityFilter">
+                        <option value="">Будь-який</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="filter">Тип запису</label>
+                    <select id="filter">
+                        <option value="all">Усі ПІБ</option>
+                        <option value="similar">
+                            Схожість 70% і вище
+                        </option>
+                        <option value="multiple">
+                            Кілька наборів результатів
+                        </option>
+                        <option value="subset">
+                            Один набір входить до іншого
+                        </option>
+                        <option value="single">
+                            Лише один набір
+                        </option>
+                        <option value="has3">
+                            Є трипредметний набір
+                        </option>
+                        <option value="has4">
+                            Є набір із 4+ предметів
+                        </option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="sort">Сортування</label>
+                    <select id="sort">
+                        <option value="name">За ПІБ</option>
+                        <option value="similarity">
+                            За схожістю
+                        </option>
+                        <option value="applications">
+                            За кількістю заяв
+                        </option>
+                        <option value="identities">
+                            За кількістю наборів
+                        </option>
+                    </select>
+                </div>
+                <button id="resetFilters"
+                        class="reset-button"
+                        type="button">
+                    Скинути фільтри
+                </button>
+                <button id="openDailyStats"
+                        class="reset-button"
+                        type="button">
+                    Статистика за днями
+                </button>
+                <button id="openPriorityStats"
+                        class="reset-button"
+                        type="button">
+                    Статистика пріоритетів
+                </button>
+                <button id="openAnalytics"
+                        class="presentation-button"
+                        type="button">
+                    Інтерактивна аналітика
+                </button>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ПІБ</th>
+                            <th>Схожість</th>
+                            <th>Наборів</th>
+                            <th>Заяв</th>
+                            <th>Пропозицій</th>
+                            <th>Результати</th>
+                        </tr>
+                    </thead>
+                    <tbody id="people"></tbody>
+                </table>
+                <div id="empty" hidden>
+                    За цим фільтром нічого не знайдено.
+                </div>
+            </div>
+
+            <div class="pager">
+                <button id="prev">← Назад</button>
+                <div id="pageInfo"></div>
+                <button id="next">Далі →</button>
+            </div>
+        </section>
+    </main>
+
+    <dialog id="details">
+        <div class="modal-head">
+            <div>
+                <div class="name" id="detailName"></div>
+                <div class="muted" id="detailMeta"></div>
+            </div>
+            <button id="close">Закрити</button>
+        </div>
+        <div class="modal-body" id="detailBody"></div>
+    </dialog>
+
+    <dialog id="dailyStats">
+        <div class="modal-head">
+            <div>
+                <div class="name">
+                    Статистика за днями
+                </div>
+                <div class="muted">
+                    Коли заяви вперше з’явилися у вихідній вигрузці
+                </div>
+            </div>
+            <button id="closeDailyStats">Закрити</button>
+        </div>
+        <div class="modal-body" id="dailyStatsBody"></div>
+    </dialog>
+
+    <dialog id="priorityStats">
+        <div class="modal-head">
+            <div>
+                <div class="name">
+                    Статистика пріоритетів
+                </div>
+                <div class="muted">
+                    Скільки людей мають заяву з кожним пріоритетом
+                </div>
+            </div>
+            <button id="closePriorityStats">Закрити</button>
+        </div>
+        <div class="modal-body" id="priorityStatsBody"></div>
+    </dialog>
+
+    <dialog id="analytics">
+        <div class="modal-head">
+            <div>
+                <div class="name">Інтерактивна аналітика</div>
+                <div class="muted">Рейтинги, розподіли, взаємозв’язки та перші помічені тенденції</div>
+            </div>
+            <button id="closeAnalytics">Close</button>
+        </div>
+        <div class="modal-body" id="analyticsBody"></div>
+    </dialog>
+    <dialog id="presentation">
+        <div class="modal-head">
+            <div>
+                <div class="name">Презентаційні дані</div>
+                <div class="muted">
+                    Короткий підсумок вступної кампанії
+                </div>
+            </div>
+            <button id="closePresentation">Закрити</button>
+        </div>
+        <div class="modal-body" id="presentationBody"></div>
+    </dialog>
+
+    <div id="similarityTooltip"
+         role="tooltip"
+         aria-hidden="true"></div>
+
+
+<script src="index.js"></script>
+<script src="leiden.js"></script>
+<script src="report.js"></script>
+</body>
+</html>

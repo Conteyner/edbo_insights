@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "my-admission-dataset",
+  "format": "sqlite",
+  "source": "C:/path/to/source.db",
+  "offersTable": "offers",
+  "applicationsTable": "applications",
+  "snapshotDate": "2026-07-23",
+  "mapping": {
+    "offer.offer_id": "offer_code",
+    "offer.university_name": "institution",
+    "offer.url": "url",
+    "offer.speciality_code": "speciality_code",
+    "offer.speciality_name": "speciality",
+    "offer.program_name": "education_program",
+    "offer.education_form": "study_form",
+    "offer.scraped_at": "scraped_at",
+
+    "application.application_id": "person_request_id",
+    "application.offer_id": "offer_code",
+    "application.person_uid": "person_uid",
+    "application.identity_key": "source_identity_key",
+    "application.last_name": "last_name",
+    "application.first_name": "first_name",
+    "application.middle_name": "middle_name",
+    "application.subject_scores": "scores_json",
+    "application.position": "position",
+    "application.priority": "priority",
+    "application.competition_score": "competition_score",
+    "application.status_id": "status_id",
+    "application.claim_for_budget": "claim_for_budget",
+    "application.first_seen_date": "first_seen_date",
+    "application.first_seen_slot": "first_seen_slot",
+    "application.last_changed_date": "last_changed_date",
+    "application.last_changed_slot": "last_changed_slot",
+    "application.confirm_date": "confirm_date"
+  }
+}
