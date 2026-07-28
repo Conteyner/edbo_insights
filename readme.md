@@ -24,6 +24,9 @@
 
 ![general_data.png](docs/images/26/general_data.png)
 
+<details>
+<summary><strong>Показати більше</strong></summary>
+
 ![top.png](docs/images/26/top.png)
 ----
 ![workspace_top.png](docs/images/26/workspace_top.png)
@@ -55,7 +58,7 @@
 ![artiekra_radial.png](docs/images/26/artiekra_radial.png)
 ![ariekra_radial_KNU.png](docs/images/26/ariekra_radial_KNU.png)
 ![artiekra_radial_KPI.png](docs/images/26/artiekra_radial_KPI.png)
-
+</details>
 
 ## Вимоги
 
