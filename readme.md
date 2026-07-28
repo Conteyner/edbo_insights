@@ -67,6 +67,45 @@
 - Apache Maven;
 - Node.js (опціонально, для JavaScript-тестів Leiden).
 
+## Portable-версія
+
+Готові portable-збірки доступні на сторінці
+[GitHub Releases](https://github.com/Conteyner/edbo_insights/releases).
+
+Portable-версія вже містить Java Runtime, тому для її запуску не потрібно
+встановлювати JDK, Maven або налаштовувати середовище розробки.
+
+Доступні збірки:
+
+- **Windows x64**;
+- **macOS ARM64** для комп’ютерів Mac із процесорами Apple Silicon.
+
+> [!IMPORTANT]
+> Після завантаження архів потрібно повністю розпакувати.
+> Не запускайте виконуваний файл окремо від каталогів `app` і `runtime`.
+
+### Windows portable
+- Завантажте Windows-архів зі сторінки Releases.
+- Повністю розпакуйте його.
+- Відкрийте файл:
+```app\EDBO Insights.cfg```
+
+У наявному розділі [JavaOptions] додайте шлях до свого
+manifest.json:
+
+```java-options=-Dedbo.importManifest=C:/EDBO-Data/manifest.json```
+
+Наприклад:
+
+```[JavaOptions]
+java-options=-Djpackage.app-version=1.0
+java-options=-Dedbo.importManifest=D:/Downloads/EDBO-Data/manifest.json
+java-options=-Dedbo.importDryRun=false
+java-options=-Dedbo.generateReport=true
+java-options=-Dedbo.openReport=true
+java-options=-Dedbo.reportNames=initials
+```
+
 ## Швидкий запуск
 
 Системні параметри передаються у форматі:
