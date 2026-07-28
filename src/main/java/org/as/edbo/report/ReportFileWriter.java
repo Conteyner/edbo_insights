@@ -266,7 +266,7 @@ final class ReportFileWriter {
 
     private static String readLeidenScript() throws IOException {
         try (InputStream stream = ReportFileWriter.class
-                .getResourceAsStream("/leiden.js")) {
+                .getResourceAsStream("/js/leiden.js")) {
             if (stream != null) {
                 return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
             }
