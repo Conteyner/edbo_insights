@@ -1695,6 +1695,70 @@
     font-size: 12px;
 }
 
+.analytics-bar-button {
+    width: 100%;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 7px;
+    color: inherit;
+    text-align: left;
+    background: transparent;
+}
+
+.analytics-bar-button:hover,
+.analytics-bar-button:focus-visible {
+    outline: none;
+    background: rgba(255, 240, 138, .08);
+    box-shadow: 0 0 0 1px rgba(255, 240, 138, .28);
+}
+
+.nmt-applicant-search {
+    display: grid;
+    gap: 7px;
+    margin-bottom: 14px;
+    color: #a9bdd1;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.nmt-applicant-search input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #355778;
+    border-radius: 9px;
+    color: #edf7ff;
+    background: #10233a;
+}
+
+.nmt-applicant-list {
+    display: grid;
+    gap: 7px;
+}
+
+.nmt-applicant-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+}
+
+.nmt-applicant-row > span:first-child {
+    display: grid;
+    min-width: 0;
+    gap: 4px;
+}
+
+.nmt-applicant-row strong,
+.nmt-applicant-row small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nmt-applicant-row small { color: #9fb5cb; }
+
 .analytics-label {
     display: flex;
     align-items: center;
@@ -1744,6 +1808,14 @@
 
 [data-card-title="Score distribution"] .analytics-fill {
     background: linear-gradient(90deg, #e5a43b, #ffd373);
+}
+
+[data-card-title="Average NMT score distribution"] .analytics-fill {
+    background: linear-gradient(90deg, #d46b9d, #ff9fc8);
+}
+
+[data-card-title="NMT 200-score subjects"] .analytics-fill {
+    background: linear-gradient(90deg, #e55353, #ff8585);
 }
 
 [data-card-title="Priority distribution"] .analytics-fill {

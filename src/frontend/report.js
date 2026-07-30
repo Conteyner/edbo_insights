@@ -684,9 +684,14 @@ function analyticsBars(
         const label = String(
             row.label ?? row.priority ?? ''
         );
+        const drilldown = String(row.analyticsDrilldown || '');
+        const drilldownKey = String(row.analyticsDrilldownKey ?? '');
+        const interactive = Boolean(drilldown);
+        const tag = interactive ? 'button' : 'div';
         return `
-            <div class="analytics-bar-row"
-                 title="${escapeHtml(label)}: ${format(value)}">
+            <${tag} class="analytics-bar-row${interactive ? ' analytics-bar-button' : ''}"
+                 ${interactive ? `type="button" data-analytics-drilldown="${escapeHtml(drilldown)}" data-analytics-key="${escapeHtml(drilldownKey)}"` : ''}
+                 title="${escapeHtml(label)}: ${format(value)}${interactive ? ' · Click to view applicants' : ''}">
                 <span class="analytics-label">
                     ${ranked ? `<span class="analytics-rank">${ranks.get(label) ?? '&mdash;'}</span>` : ''}
                     <span class="analytics-label-text">${escapeHtml(shortLabel(label, 52))}</span>
@@ -696,7 +701,7 @@ function analyticsBars(
                           style="width:${value / maximum * 100}%"></span>
                 </span>
                 <span class="analytics-value">${formatter(value)}</span>
-            </div>`;
+            </${tag}>`;
     }).join('')}</div>`;
 }
 
@@ -1498,6 +1503,8 @@ function cardExportDescriptor(card) {
         'University ranking': {data: view.universities || [], csvRows: view.universities || []},
         'Speciality ranking': {data: view.specialities || [], csvRows: view.specialities || []},
         'Score distribution': {data: view.scoreDistribution || [], csvRows: view.scoreDistribution || []},
+        'Average NMT score distribution': {data: view.nmtAverageDistribution || [], csvRows: view.nmtAverageDistribution || []},
+        'NMT 200-score subjects': {data: view.nmtPerfectScoreDistribution || [], csvRows: view.nmtPerfectScoreDistribution || []},
         'Priority distribution': {data: view.priorityDistribution || [], csvRows: view.priorityDistribution || []},
         'University × speciality heatmap': {
             data: view.heatmap || {}, csvRows: heatmapExportRows(view.heatmap)
@@ -2910,6 +2917,135 @@ function initializeAllUniversityNetwork(container, competition) {
     applyLayout(state.layout);
     resize();
 }
+function openAnalyticsApplicants(title, candidates) {
+    const applicants = candidates
+        .map(candidate => ({
+            ...candidate,
+            person: peopleById.get(candidate.id)
+        }))
+        .filter(candidate => candidate.person);
+    const pageSize = 100;
+    let visible = applicants;
+    let page = 0;
+    const dialog = document.querySelector('#details');
+    const body = document.querySelector('#detailBody');
+    document.querySelector('#detailName').textContent = title;
+    document.querySelector('#detailMeta').textContent =
+        `${format(applicants.length)} applicants under the current Analytics filters`;
+    body.innerHTML = `
+        <label class="nmt-applicant-search">
+            <span>Search applicants</span>
+            <input type="search" data-analytics-applicant-search
+                   placeholder="Name or score" autocomplete="off">
+        </label>
+        <div class="nmt-applicant-list" data-analytics-applicant-list></div>
+        <div class="analytics-applicant-pagination"
+             data-analytics-applicant-pagination></div>`;
+    const list = body.querySelector('[data-analytics-applicant-list]');
+    const pagination = body.querySelector(
+        '[data-analytics-applicant-pagination]'
+    );
+    const renderPage = () => {
+        const pages = Math.ceil(visible.length / pageSize);
+        page = Math.min(page, Math.max(0, pages - 1));
+        const start = page * pageSize;
+        const pageApplicants = visible.slice(start, start + pageSize);
+        list.innerHTML = pageApplicants.length
+            ? pageApplicants.map(candidate => {
+                const metric = candidate.perfectScores != null
+                    ? `${candidate.perfectScores} ${candidate.perfectScores === 1 ? 'subject' : 'subjects'} &times; 200`
+                    : `${format(candidate.applications)} matching application(s)`;
+                return `
+                    <button type="button" class="nmt-applicant-row"
+                            data-analytics-applicant-id="${candidate.id}">
+                        <span>
+                            <strong>${escapeHtml(candidate.person.name)}</strong>
+                            <small>${escapeHtml(candidate.person.scorePreview || 'No score preview')}</small>
+                        </span>
+                        <span class="pill">${metric}</span>
+                    </button>`;
+            }).join('')
+            : '<p class="muted">No applicants match this search.</p>';
+        pagination.innerHTML = visible.length > pageSize ? `
+            <span>Showing ${format(start + 1)}&ndash;${format(
+                Math.min(start + pageSize, visible.length)
+            )} of ${format(visible.length)}</span>
+            <button type="button" data-analytics-applicant-page="previous"
+                    ${page === 0 ? 'disabled' : ''}>Previous</button>
+            <button type="button" data-analytics-applicant-page="next"
+                    ${page >= pages - 1 ? 'disabled' : ''}>Next</button>` : '';
+    };
+    const renderList = query => {
+        const normalized = String(query || '').trim().toLocaleLowerCase('uk-UA');
+        visible = normalized
+            ? applicants.filter(candidate => [
+                candidate.person.name,
+                candidate.person.scorePreview
+            ].some(value => String(value || '')
+                .toLocaleLowerCase('uk-UA').includes(normalized)))
+            : applicants;
+        page = 0;
+        renderPage();
+    };
+    renderList('');
+    let searchTimer;
+    body.querySelector('[data-analytics-applicant-search]')
+        .addEventListener('input', event => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => renderList(event.target.value), 100);
+        });
+    pagination.addEventListener('click', event => {
+        const button = event.target.closest('[data-analytics-applicant-page]');
+        if (!button) return;
+        page += button.dataset.analyticsApplicantPage === 'next' ? 1 : -1;
+        renderPage();
+    });
+    list.addEventListener('click', event => {
+        const button = event.target.closest('[data-analytics-applicant-id]');
+        if (!button) return;
+        dialog.close();
+        openPerson(peopleById.get(Number(button.dataset.analyticsApplicantId)));
+    });
+    dialog.showModal();
+}
+
+function openAnalyticsDrilldown(kind, key) {
+    const view = activeAnalyticsView || {};
+    let title;
+    let candidates;
+    switch (kind) {
+        case 'university':
+            title = `University ranking В· ${key}`;
+            candidates = view.universityApplicants?.get(key) || [];
+            break;
+        case 'speciality':
+            title = `Speciality ranking В· ${key}`;
+            candidates = view.specialityApplicants?.get(key) || [];
+            break;
+        case 'competition-score':
+            title = `Competition score В· ${key}`;
+            candidates = view.competitionScoreApplicants?.get(key) || [];
+            break;
+        case 'nmt-average':
+            title = `Average NMT score В· ${key}`;
+            candidates = view.nmtAverageApplicants?.get(key) || [];
+            break;
+        case 'nmt-perfect': {
+            const threshold = Number(key);
+            title = `NMT 200 scores В· at least ${threshold} ${threshold === 1 ? 'subject' : 'subjects'}`;
+            candidates = view.nmtPerfectApplicants?.get(threshold) || [];
+            break;
+        }
+        case 'priority':
+            title = `Priority distribution В· Priority ${key}`;
+            candidates = view.priorityApplicants?.get(key) || [];
+            break;
+        default:
+            return;
+    }
+    openAnalyticsApplicants(title, candidates);
+}
+
 function bindAnalyticsControls(container) {
     container.onwheel = event => {
         const svg = event.target.closest('.competition-network');
@@ -2925,6 +3061,14 @@ function bindAnalyticsControls(container) {
         );
     };
     container.onclick = event => {
+        const analyticsBar = event.target.closest('[data-analytics-drilldown]');
+        if (analyticsBar) {
+            openAnalyticsDrilldown(
+                analyticsBar.dataset.analyticsDrilldown,
+                analyticsBar.dataset.analyticsKey
+            );
+            return;
+        }
         const toolbarToggle = event.target.closest('[data-analytics-toolbar-toggle]');
         if (toolbarToggle) {
             analyticsUi.toolbarCollapsed = !analyticsUi.toolbarCollapsed;
@@ -3679,8 +3823,26 @@ function buildFilteredAnalyticsFromFacts(data) {
     const programsByUniversity = new Map();
     const networkTotals = new Map();
     const scoreTotals = new Map();
+    const nmtAveragesByIdentity = new Map();
+    const nmtPerfectCountByIdentity = new Map();
+    const nmtReportPersonIdByIdentity = new Map();
+    const universityApplicants = new Map();
+    const specialityApplicants = new Map();
+    const competitionScoreApplicants = new Map();
+    const priorityApplicants = new Map();
     const priorityTotals = new Map();
     const offers = new Set();
+    const addApplicant = (groups, key, identity, reportPersonId) => {
+        if (identity < 0 || reportPersonId <= 0 || !key) return;
+        const candidates = groups.get(key) || new Map();
+        const candidate = candidates.get(identity) || {
+            id: reportPersonId,
+            applications: 0
+        };
+        candidate.applications++;
+        candidates.set(identity, candidate);
+        groups.set(key, candidates);
+    };
     const membershipsByIdentity = new Map();
     for (const tuple of selectedFacts) {
         const dateIndex = Number(tuple[0]);
@@ -3694,6 +3856,7 @@ function buildFilteredAnalyticsFromFacts(data) {
         const university = universitiesDimension[universityIndex] || '';
         const speciality = specialitiesDimension[specialityIndex] || '';
         const program = programsDimension[programIndex] || '';
+        const reportPersonId = Number(tuple[11]);
         addEntity(universityEntities, universityIndex, university, university, tuple);
         addEntity(specialityEntities, `${universityIndex}:${specialityIndex}`,
             speciality, university, tuple);
@@ -3714,6 +3877,39 @@ function buildFilteredAnalyticsFromFacts(data) {
             const lower = Math.floor(score / 10) * 10;
             scoreTotals.set(lower, (scoreTotals.get(lower) || 0) + 1);
         }
+        if (identity >= 0 && reportPersonId > 0) {
+            addApplicant(universityApplicants, university, identity, reportPersonId);
+            addApplicant(specialityApplicants, speciality, identity, reportPersonId);
+            if (Number.isFinite(score)) {
+                const lower = Math.floor(score / 10) * 10;
+                addApplicant(competitionScoreApplicants,
+                    `${lower}-${lower + 9}`, identity, reportPersonId);
+            }
+            if (priority > 0) {
+                addApplicant(priorityApplicants, String(priority),
+                    identity, reportPersonId);
+            }
+        }
+        const rawAverageNmtScore = tuple[9];
+        const averageNmtScore = rawAverageNmtScore == null
+            ? null : Number(rawAverageNmtScore);
+        if (identity >= 0 && Number.isFinite(averageNmtScore)) {
+            const identityAverages = nmtAveragesByIdentity.get(identity)
+                || new Set();
+            identityAverages.add(averageNmtScore);
+            nmtAveragesByIdentity.set(identity, identityAverages);
+        }
+        if (identity >= 0) {
+            const perfectCount = Number(tuple[10]) || 0;
+            nmtPerfectCountByIdentity.set(identity, Math.max(
+                nmtPerfectCountByIdentity.get(identity) || 0,
+                perfectCount
+            ));
+            if (reportPersonId > 0) {
+                nmtReportPersonIdByIdentity.set(identity, reportPersonId);
+            }
+        }
+
         if (priority > 0) {
             priorityTotals.set(priority,
                 (priorityTotals.get(priority) || 0) + 1);
@@ -3854,6 +4050,41 @@ function buildFilteredAnalyticsFromFacts(data) {
             applications: entity.applications
         }))
     };
+    const nmtAverageTotals = new Map();
+    const nmtAverageApplicants = new Map();
+    for (const [identity, averages] of nmtAveragesByIdentity.entries()) {
+        const values = [...averages];
+        const average = values.reduce((sum, value) => sum + value, 0)
+            / values.length;
+        if (average < 100) continue;
+        const lower = Math.floor(average / 10) * 10;
+        const label = `${lower}-${lower + 9}`;
+        nmtAverageTotals.set(lower,
+            (nmtAverageTotals.get(lower) || 0) + 1);
+        addApplicant(nmtAverageApplicants, label, identity,
+            nmtReportPersonIdByIdentity.get(identity) || -1);
+    }
+    const perfectCounts = [...nmtPerfectCountByIdentity.values()];
+    const nmtPerfectApplicants = new Map();
+    const nmtPerfectScoreDistribution = [1, 2, 3, 4].map(threshold => {
+        const applicants = [...nmtPerfectCountByIdentity.entries()]
+            .filter(([, count]) => count >= threshold)
+            .map(([identity, perfectScores]) => ({
+                id: nmtReportPersonIdByIdentity.get(identity) || -1,
+                perfectScores
+            }))
+            .filter(applicant => applicant.id > 0);
+        nmtPerfectApplicants.set(threshold, applicants);
+        return {
+            label: `At least ${threshold} ${threshold === 1 ? 'subject' : 'subjects'}`,
+            people: perfectCounts.filter(count => count >= threshold).length
+        };
+    });
+    const applicantLists = groups => new Map(
+        [...groups.entries()].map(([key, candidates]) => [
+            key, [...candidates.values()]
+        ])
+    );
     const overviewTotals = [...universityEntities.values()].reduce((total, entity) => {
         total.applications += entity.applications;
         total.firstPriorities += entity.firstPriorities;
@@ -3878,6 +4109,16 @@ function buildFilteredAnalyticsFromFacts(data) {
         scoreDistribution: [...scoreTotals.entries()]
             .sort(([left], [right]) => left - right)
             .map(([lower, applications]) => ({label: `${lower}-${lower + 9}`, applications})),
+        nmtAverageDistribution: [...nmtAverageTotals.entries()]
+            .sort(([left], [right]) => left - right)
+            .map(([lower, people]) => ({label: `${lower}-${lower + 9}`, people})),
+        nmtPerfectScoreDistribution,
+        universityApplicants: applicantLists(universityApplicants),
+        specialityApplicants: applicantLists(specialityApplicants),
+        competitionScoreApplicants: applicantLists(competitionScoreApplicants),
+        nmtAverageApplicants: applicantLists(nmtAverageApplicants),
+        nmtPerfectApplicants,
+        priorityApplicants: applicantLists(priorityApplicants),
         priorityDistribution: [...priorityTotals.entries()]
             .sort(([left], [right]) => left - right)
             .map(([priority, applications]) => ({priority, applications})),
@@ -4079,6 +4320,14 @@ function buildFilteredAnalytics() {
         universities,
         specialities,
         scoreDistribution: scores,
+        nmtAverageDistribution: data.nmtAverageDistribution || [],
+        nmtPerfectScoreDistribution: data.nmtPerfectScoreDistribution || [],
+        universityApplicants: new Map(),
+        specialityApplicants: new Map(),
+        competitionScoreApplicants: new Map(),
+        nmtAverageApplicants: new Map(),
+        nmtPerfectApplicants: new Map(),
+        priorityApplicants: new Map(),
         priorityDistribution: priorities,
         heatmap,
         network,
@@ -4281,6 +4530,8 @@ function renderAnalytics() {
     const universities = view.universities || [];
     const specialities = view.specialities || [];
     const scores = view.scoreDistribution || [];
+    const nmtAverages = view.nmtAverageDistribution || [];
+    const nmtPerfectScores = view.nmtPerfectScoreDistribution || [];
     const priorities = view.priorityDistribution || [];
     const overview = view.overview || {};
     const capabilities = analyticsCapabilities();
@@ -4321,13 +4572,14 @@ function renderAnalytics() {
             <div class="analytics-intro">${analyticsUi.startDate === 'undated' ? `Showing ${format(overview.applications || 0)} applications in an undated imported snapshot for ${format(overview.universities || 0)} selected universities. Date filters and trends are unavailable for this dataset.` : `Showing ${format(overview.applications || 0)} applications first observed from ${analyticsUi.startDate || '&mdash;'} through ${analyticsUi.endDate || '&mdash;'} for ${format(overview.universities || 0)} selected universities; ${format(overview.activeUniversities || 0)} have applications in that range. Dates are first observations in the supplied extract, not official submission timestamps.`}</div>
             ${selectedCount ? '' : '<div class="analytics-empty-filter">Select at least one university and press Apply selection.</div>'}
             ${analyticsSection('overview', 'Overview', 'Headline indicators for the active date range and university set.', overviewCards(overview))}
-            ${analyticsSection('rankings', 'Rankings & distributions', 'All four charts are recalculated from the current date and university filters.', `<div class="analytics-grid">
-                ${analyticsCard('University ranking', 'All selected universities by applications; the first rows are visible and the rest can be scrolled.', analyticsBars(universities, 'applications', format, true, true))}
-                ${analyticsCard('Speciality ranking', 'All specialities by applications; scroll for the remaining rows.', analyticsBars(specialities, 'applications', format, true, true))}
-                ${analyticsCard('Score distribution', 'Competition-score buckets of 10 points in the range.', analyticsBars(scores, 'applications'))}
-                ${analyticsCard('Priority distribution', 'Applications by stated priority in the range.', analyticsBars(priorities.map(row => ({...row, label: `Priority ${row.priority}`})), 'applications'))}
-            </div>`) }
-            ${analyticsSection('relationships', 'Relationships', 'All relationship views use only the selected universities and dates.', `<div class="analytics-grid">
+            ${analyticsSection('rankings', 'Rankings & distributions', 'All six charts are recalculated from the current filters; click a row to view matching applicants.', `<div class="analytics-grid">
+                ${analyticsCard('University ranking', 'All selected universities by applications; the first rows are visible and the rest can be scrolled. Click a row to view applicants.', analyticsBars(universities.map(row => ({...row, analyticsDrilldown: 'university', analyticsDrilldownKey: row.label})), 'applications', format, true, true))}
+                ${analyticsCard('Speciality ranking', 'All specialities by applications; scroll for the remaining rows. Click a row to view applicants.', analyticsBars(specialities.map(row => ({...row, analyticsDrilldown: 'speciality', analyticsDrilldownKey: row.label})), 'applications', format, true, true))}
+                ${analyticsCard('Score distribution', 'Competition-score buckets of 10 points in the range. Click a row to view applicants.', analyticsBars(scores.map(row => ({...row, analyticsDrilldown: 'competition-score', analyticsDrilldownKey: row.label})), 'applications'))}
+                ${analyticsCard('Average NMT score distribution', 'People by their average score across NMT subjects, in 10-point buckets. Click a row to view applicants.', analyticsBars(nmtAverages.map(row => ({...row, analyticsDrilldown: 'nmt-average', analyticsDrilldownKey: row.label})), 'people'))}
+                ${analyticsCard('NMT 200-score subjects', 'People with a score of 200 in at least the stated number of NMT subjects. Click a row to view applicants.', analyticsBars(nmtPerfectScores.map((row, index) => ({...row, analyticsDrilldown: 'nmt-perfect', analyticsDrilldownKey: String(index + 1)})), 'people'))}
+                ${analyticsCard('Priority distribution', 'Applications by stated priority in the range. Click a row to view applicants.', analyticsBars(priorities.map(row => ({...row, label: `Priority ${row.priority}`, analyticsDrilldown: 'priority', analyticsDrilldownKey: String(row.priority)})), 'applications'))}
+            </div>`) }            ${analyticsSection('relationships', 'Relationships', 'All relationship views use only the selected universities and dates.', `<div class="analytics-grid">
                 ${analyticsCard('University × speciality heatmap', 'All selected universities against all specialities. Scroll vertically and horizontally; hover for full labels.', heatmapChart(view.heatmap || {}), true)}
                 ${analyticsCard('University ↔ university competition', 'Applicants, node audiences, links, and overlap shares are recalculated from applications inside the selected dates. Click a university to inspect its competitors.', universityCompetitionChart(view.universityCompetition || {}), true)}
                 ${analyticsCard('Complete university network', 'All selected universities; node sizes, links, and overlap shares use the same selected-date application cohort. Zoom, pan, search, or click a node.', allUniversityNetworkChart(view.universityCompetition || {}), true)}

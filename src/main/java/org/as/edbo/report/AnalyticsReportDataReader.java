@@ -45,6 +45,8 @@ public final class AnalyticsReportDataReader {
         analytics.put("universities", universities);
         analytics.put("specialities", specialities);
         analytics.put("scoreDistribution", readScoreDistribution(connection));
+        analytics.put("nmtAverageDistribution", readNmtAverageDistribution(connection));
+        analytics.put("nmtPerfectScoreDistribution", readNmtPerfectScoreDistribution(connection));
         analytics.put("priorityDistribution", readPriorityDistribution(connection));
         analytics.put(
                 "heatmap",
@@ -170,6 +172,7 @@ public final class AnalyticsReportDataReader {
         Map<String, Integer> specialityIndexes = new LinkedHashMap<>();
         Map<String, Integer> programIndexes = new LinkedHashMap<>();
         Map<String, Integer> identityIndexes = new HashMap<>();
+        Map<String, Integer> reportPersonIds = readReportPersonIds(connection);
         Map<String, Integer> offerIndexes = new HashMap<>();
         Set<Integer> priorities = new TreeSet<>();
         List<List<Object>> rows = new ArrayList<>();
@@ -191,7 +194,16 @@ public final class AnalyticsReportDataReader {
                     a.priority,
                     a.competition_score,
                     a.claim_for_budget,
-                    a.offer_code
+                    a.offer_code,
+                    (SELECT AVG(ss.score)
+                     FROM subject_scores AS ss
+                     WHERE ss.person_request_id = a.person_request_id
+                       AND ss.result_nmt = 1) AS average_nmt_score,
+                    (SELECT COUNT(*)
+                     FROM subject_scores AS ss
+                     WHERE ss.person_request_id = a.person_request_id
+                       AND ss.result_nmt = 1
+                       AND ss.score = 200) AS nmt_perfect_score_count
                 FROM applications AS a
                 JOIN offers AS o ON o.offer_code = a.offer_code
                 ORDER BY date, a.offer_code
@@ -246,7 +258,18 @@ public final class AnalyticsReportDataReader {
                         offerIndexes,
                         resultSet.getString("offer_code")
                 );
-                List<Object> row = new ArrayList<>(9);
+                double averageNmtScoreValue = resultSet.getDouble(
+                        "average_nmt_score"
+                );
+                Double averageNmtScore = resultSet.wasNull()
+                        ? null : averageNmtScoreValue;
+                int nmtPerfectScoreCount = resultSet.getInt(
+                        "nmt_perfect_score_count"
+                );
+                int reportPersonId = identityKey == null
+                        ? -1
+                        : reportPersonIds.getOrDefault(identityKey, -1);
+                List<Object> row = new ArrayList<>(12);
                 row.add(date);
                 row.add(university);
                 row.add(speciality);
@@ -256,6 +279,9 @@ public final class AnalyticsReportDataReader {
                 row.add(score);
                 row.add(budget);
                 row.add(offer);
+                row.add(averageNmtScore);
+                row.add(nmtPerfectScoreCount);
+                row.add(reportPersonId);
                 rows.add(row);
             }
         }
@@ -268,6 +294,27 @@ public final class AnalyticsReportDataReader {
         facts.put("maximumScore", maximumScore);
         facts.put("rows", List.copyOf(rows));
         return facts;
+    }
+
+    private static Map<String, Integer> readReportPersonIds(
+            Connection connection
+    ) throws SQLException {
+        Map<String, Integer> ids = new HashMap<>();
+        try (
+                PreparedStatement statement = connection.prepareStatement("""
+                        SELECT person_id
+                        FROM persons
+                        WHERE identity_complete = 1
+                        ORDER BY person_id
+                        """);
+                ResultSet resultSet = statement.executeQuery()
+        ) {
+            int reportId = 1;
+            while (resultSet.next()) {
+                ids.put(resultSet.getString("person_id"), reportId++);
+            }
+        }
+        return Map.copyOf(ids);
     }
 
     private static Map<String, Integer> indexesOf(List<String> values) {
@@ -361,6 +408,103 @@ public final class AnalyticsReportDataReader {
                 row.put("contract", resultSet.getLong("contract"));
                 row.put("scoreSum", resultSet.getDouble("score_sum"));
                 row.put("scoreCount", resultSet.getLong("score_count"));
+                rows.add(row);
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    static List<Map<String, Object>> readNmtAverageDistribution(
+            Connection connection
+    ) throws SQLException {
+        String query = """
+                WITH application_nmt AS (
+                    SELECT
+                        a.person_id,
+                        AVG(ss.score) AS average_nmt_score
+                    FROM applications AS a
+                    JOIN subject_scores AS ss
+                      ON ss.person_request_id = a.person_request_id
+                    WHERE a.person_id IS NOT NULL
+                      AND ss.result_nmt = 1
+                    GROUP BY a.person_id, a.person_request_id
+                ), distinct_results AS (
+                    SELECT DISTINCT person_id, average_nmt_score
+                    FROM application_nmt
+                ), person_nmt AS (
+                    SELECT person_id, AVG(average_nmt_score) AS average_nmt_score
+                    FROM distinct_results
+                    GROUP BY person_id
+                )
+                SELECT
+                    CAST(average_nmt_score / 10 AS INTEGER) * 10 AS lower_bound,
+                    COUNT(*) AS people
+                FROM person_nmt
+                WHERE average_nmt_score >= 100
+                GROUP BY lower_bound
+                ORDER BY lower_bound
+                """;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        try (
+                PreparedStatement statement = connection.prepareStatement(query);
+                ResultSet resultSet = statement.executeQuery()
+        ) {
+            while (resultSet.next()) {
+                int lower = resultSet.getInt("lower_bound");
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("label", lower + "-" + (lower + 9));
+                row.put("people", resultSet.getLong("people"));
+                rows.add(row);
+            }
+        }
+        return List.copyOf(rows);
+    }
+
+    static List<Map<String, Object>> readNmtPerfectScoreDistribution(
+            Connection connection
+    ) throws SQLException {
+        String query = """
+                WITH thresholds(value) AS (
+                    VALUES (1), (2), (3), (4)
+                ), application_counts AS (
+                    SELECT
+                        a.person_id,
+                        COUNT(*) AS perfect_scores
+                    FROM applications AS a
+                    JOIN subject_scores AS ss
+                      ON ss.person_request_id = a.person_request_id
+                    WHERE a.person_id IS NOT NULL
+                      AND ss.result_nmt = 1
+                      AND ss.score = 200
+                    GROUP BY a.person_id, a.person_request_id
+                ), person_counts AS (
+                    SELECT person_id, MAX(perfect_scores) AS perfect_scores
+                    FROM application_counts
+                    GROUP BY person_id
+                )
+                SELECT
+                    thresholds.value AS threshold,
+                    COUNT(person_counts.person_id) AS people
+                FROM thresholds
+                LEFT JOIN person_counts
+                  ON person_counts.perfect_scores >= thresholds.value
+                GROUP BY thresholds.value
+                ORDER BY thresholds.value
+                """;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        try (
+                PreparedStatement statement = connection.prepareStatement(query);
+                ResultSet resultSet = statement.executeQuery()
+        ) {
+            while (resultSet.next()) {
+                int threshold = resultSet.getInt("threshold");
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put(
+                        "label",
+                        "At least " + threshold + (threshold == 1
+                                ? " subject" : " subjects")
+                );
+                row.put("people", resultSet.getLong("people"));
                 rows.add(row);
             }
         }
