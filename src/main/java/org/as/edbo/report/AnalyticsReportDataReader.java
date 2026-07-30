@@ -423,9 +423,12 @@ public final class AnalyticsReportDataReader {
                         a.person_id,
                         AVG(ss.score) AS average_nmt_score
                     FROM applications AS a
+                    JOIN persons AS p
+                      ON p.person_id = a.person_id
                     JOIN subject_scores AS ss
                       ON ss.person_request_id = a.person_request_id
                     WHERE a.person_id IS NOT NULL
+                      AND p.identity_complete = 1
                       AND ss.result_nmt = 1
                     GROUP BY a.person_id, a.person_request_id
                 ), distinct_results AS (
@@ -471,9 +474,12 @@ public final class AnalyticsReportDataReader {
                         a.person_id,
                         COUNT(*) AS perfect_scores
                     FROM applications AS a
+                    JOIN persons AS p
+                      ON p.person_id = a.person_id
                     JOIN subject_scores AS ss
                       ON ss.person_request_id = a.person_request_id
                     WHERE a.person_id IS NOT NULL
+                      AND p.identity_complete = 1
                       AND ss.result_nmt = 1
                       AND ss.score = 200
                     GROUP BY a.person_id, a.person_request_id

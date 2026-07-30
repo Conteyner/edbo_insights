@@ -622,14 +622,18 @@ const analyticsUi = {
     networkSeed: 42,
     networkRandomness: 0.01,
     networkEdgeLimit: '1000',
+    networkLabelLimit: 45,
     networkSizeMetric: 'strength',
-    networkLayout: 'clusters',
+    networkLayout: 'force',
     networkPalette: 'ocean',
     networkCustomColor: '#55b5fa',
     networkLegendCollapsed: false,
     maximizedCard: ''
 };
 let allUniversityNetworkObserver = null;
+let allUniversityNetworkVisibilityObserver = null;
+let allUniversityNetworkRenderer = null;
+let universityCompetitionIndexes = new WeakMap();
 let activeAnalyticsView = null;
 
 function analyticsCard(title, subtitle, content, wide) {
@@ -694,7 +698,7 @@ function analyticsBars(
                  title="${escapeHtml(label)}: ${format(value)}${interactive ? ' · Click to view applicants' : ''}">
                 <span class="analytics-label">
                     ${ranked ? `<span class="analytics-rank">${ranks.get(label) ?? '&mdash;'}</span>` : ''}
-                    <span class="analytics-label-text">${escapeHtml(shortLabel(label, 52))}</span>
+                    <span class="analytics-label-text" data-analytics-full-label="${escapeHtml(label)}">${escapeHtml(shortLabel(label, 52))}</span>
                 </span>
                 <span class="analytics-track" aria-hidden="true">
                     <span class="analytics-fill"
@@ -720,11 +724,11 @@ function heatmapChart(heatmap) {
     const maximum = Math.max(1, ...cells.values());
     const header = columns.map(column => `
         <span class="heatmap-label heatmap-column-label"
-              title="${escapeHtml(column)}">${escapeHtml(shortLabel(column, 38))}</span>
+              title="${escapeHtml(column)}" data-analytics-full-label="${escapeHtml(column)}" data-analytics-full-label-limit="38">${escapeHtml(shortLabel(column, 38))}</span>
     `).join('');
     const body = rows.map(row => `
         <span class="heatmap-label heatmap-row-label"
-              title="${escapeHtml(row)}">${escapeHtml(shortLabel(row, 48))}</span>
+              title="${escapeHtml(row)}" data-analytics-full-label="${escapeHtml(row)}" data-analytics-full-label-limit="48">${escapeHtml(shortLabel(row, 48))}</span>
         ${columns.map(column => {
             const value = cells.get(`${row}${column}`) || 0;
             const alpha = value ? .18 + .78 * value / maximum : .035;
@@ -747,7 +751,7 @@ function stackedFunding(rows) {
         const contract = Number(row.contract) || 0;
         const total = Math.max(1, budget + contract);
         return `<div class="stacked-row" title="${escapeHtml(row.label)} — budget: ${format(budget)}, contract: ${format(contract)}">
-            <span class="analytics-label">${escapeHtml(shortLabel(row.label, 34))}</span>
+            <span class="analytics-label" data-analytics-full-label="${escapeHtml(row.label)}" data-analytics-full-label-limit="34">${escapeHtml(shortLabel(row.label, 34))}</span>
             <span class="stacked-track"><span class="stacked-budget" style="width:${budget / total * 100}%"></span><span class="stacked-contract" style="width:${contract / total * 100}%"></span></span>
             <span class="analytics-value">${format(budget)} / ${format(contract)}</span>
         </div>`;
@@ -968,6 +972,13 @@ function allUniversityNetworkChart(competition) {
                     <option value="all" ${analyticsUi.networkEdgeLimit === 'all' ? 'selected' : ''}>All ${format(edges.length)}</option>
                 </select>
             </label>
+            <label>Visible labels
+                <span class="all-network-resolution">
+                    <input type="range" min="0" max="150" step="5"
+                        value="${analyticsUi.networkLabelLimit}" data-all-network-label-limit>
+                    <output data-all-network-label-limit-value>${analyticsUi.networkLabelLimit}</output>
+                </span>
+            </label>
             <label>Node size
                 <select data-all-network-size>
                     <option value="people" ${analyticsUi.networkSizeMetric === 'people' ? 'selected' : ''}>Unique applicants</option>
@@ -1053,10 +1064,35 @@ function allUniversityNetworkChart(competition) {
     </div>`;
 }
 
+function universityCompetitionIndex(competition) {
+    if (!competition || typeof competition !== 'object') {
+        return {edges: [], nodeStrength: new Map(), edgesByUniversity: new Map()};
+    }
+    const cached = universityCompetitionIndexes.get(competition);
+    if (cached) return cached;
+    const edges = Array.isArray(competition.edges) ? competition.edges : [];
+    const nodeStrength = new Map();
+    const edgesByUniversity = new Map();
+    for (const edge of edges) {
+        const people = Number(edge.people) || 0;
+        nodeStrength.set(edge.source,
+            (nodeStrength.get(edge.source) || 0) + people);
+        nodeStrength.set(edge.target,
+            (nodeStrength.get(edge.target) || 0) + people);
+        for (const university of [edge.source, edge.target]) {
+            const universityEdges = edgesByUniversity.get(university) || [];
+            universityEdges.push(edge);
+            edgesByUniversity.set(university, universityEdges);
+        }
+    }
+    const index = {edges, nodeStrength, edgesByUniversity};
+    universityCompetitionIndexes.set(competition, index);
+    return index;
+}
+
 function universityCompetitionChart(competition) {
-    const edges = Array.isArray(competition?.edges)
-        ? competition.edges
-        : [];
+    const index = universityCompetitionIndex(competition);
+    const edges = index.edges;
     const availableUniversities = Array.isArray(
         competition?.availableUniversities
     ) ? competition.availableUniversities : [];
@@ -1098,23 +1134,10 @@ function universityCompetitionChart(competition) {
         </div>`;
     }
 
-    const nodeStrength = new Map();
-    for (const edge of edges) {
-        const people = Number(edge.people) || 0;
-        nodeStrength.set(
-            edge.source,
-            (nodeStrength.get(edge.source) || 0) + people
-        );
-        nodeStrength.set(
-            edge.target,
-            (nodeStrength.get(edge.target) || 0) + people
-        );
-    }
-    const focusEdges = focus ? edges.filter(edge =>
-        edge.source === focus || edge.target === focus
-    ).sort((left, right) => right.people - left.people
-        || left.source.localeCompare(right.source)
-        || left.target.localeCompare(right.target)) : [];
+    const nodeStrength = index.nodeStrength;
+    const focusEdges = focus
+        ? index.edgesByUniversity.get(focus) || []
+        : [];
     const competitorName = edge => edge.source === focus
         ? edge.target
         : edge.source;
@@ -1379,9 +1402,9 @@ function trendTable(title, trend) {
     const tableClass = 'table-wrap analytics-scroll-table';
     return analyticsCard(title, `Selected range: ${trend.firstDate} — ${trend.latestDate}. Daily apps change = applications on the last selected date minus applications on the preceding selected date.`, `
         <div class="${tableClass}"><table class="trend-table"><thead><tr><th>Entity</th><th>People first observed</th><th>Apps in range</th><th>First priorities</th><th>End rank</th><th>Rank Δ</th><th title="Formula: applications on the last selected date minus applications on the preceding selected date.">Change in daily applications</th></tr></thead><tbody>
-            ${rows.map(row => `<tr><td title="${escapeHtml(row.label)}">${escapeHtml(shortLabel(row.label, 48))}</td><td>${format(row.peopleGrowth)}</td><td>${format(row.applicationGrowth)}</td><td>${format(row.firstPriorityGrowth)}</td><td>${row.rank == null ? '&mdash;' : format(row.rank)}</td>${rankDeltaCell(row)}<td class="${trendClass(row.acceleration)}" title="Formula: ${format(row.latestApplications)} - ${format(row.previousApplications)} = ${sign(row.acceleration)}${format(row.acceleration)}">${sign(row.acceleration)}${format(row.acceleration)}</td></tr>`).join('')}
+            ${rows.map(row => `<tr><td title="${escapeHtml(row.label)}" data-analytics-full-label="${escapeHtml(row.label)}" data-analytics-full-label-limit="48">${escapeHtml(shortLabel(row.label, 48))}</td><td>${format(row.peopleGrowth)}</td><td>${format(row.applicationGrowth)}</td><td>${format(row.firstPriorityGrowth)}</td><td>${row.rank == null ? '&mdash;' : format(row.rank)}</td>${rankDeltaCell(row)}<td class="${trendClass(row.acceleration)}" title="Formula: ${format(row.latestApplications)} - ${format(row.previousApplications)} = ${sign(row.acceleration)}${format(row.acceleration)}">${sign(row.acceleration)}${format(row.acceleration)}</td></tr>`).join('')}
         </tbody></table></div>
-        <div class="chart-grid"><div><strong>Rapid growth on the last date</strong><ul class="analytics-list">${rapid.length ? rapid.map(row => `<li title="${escapeHtml(row.label)}">${escapeHtml(shortLabel(row.label, 54))}: +${format(row.latestApplications)} apps</li>`).join('') : '<li>None under the configured threshold.</li>'}</ul></div><div><strong>Demand stopped on the last date</strong><ul class="analytics-list">${stalled.length ? stalled.map(row => `<li title="${escapeHtml(row.label)}">${escapeHtml(shortLabel(row.label, 54))}</li>`).join('') : '<li>No stop after the preceding date.</li>'}</ul></div></div>`, true);
+        <div class="chart-grid"><div><strong>Rapid growth on the last date</strong><ul class="analytics-list">${rapid.length ? rapid.map(row => `<li title="${escapeHtml(row.label)}" data-analytics-full-label="${escapeHtml(row.label)}" data-analytics-full-label-limit="54"><span data-analytics-full-label-text>${escapeHtml(shortLabel(row.label, 54))}</span>: +${format(row.latestApplications)} apps</li>`).join('') : '<li>None under the configured threshold.</li>'}</ul></div><div><strong>Demand stopped on the last date</strong><ul class="analytics-list">${stalled.length ? stalled.map(row => `<li title="${escapeHtml(row.label)}" data-analytics-full-label="${escapeHtml(row.label)}" data-analytics-full-label-limit="54">${escapeHtml(shortLabel(row.label, 54))}</li>`).join('') : '<li>No stop after the preceding date.</li>'}</ul></div></div>`, true);
 }
 function shortLabel(value, length) {
     const text = String(value || '');
@@ -1663,26 +1686,45 @@ function exportAnalyticsCard(card, format) {
     }
 }
 function rerenderCompetitionFocus(container, university) {
-    const scrollTop = container.scrollTop;
-    const fullViewTitle = container.querySelector('.analytics-card.is-maximized')?.dataset.cardTitle || '';
     analyticsUi.competitionFocus = String(university || '');
-    renderAnalytics();
-    if (fullViewTitle) {
-        const restored = [...document.querySelectorAll('#analyticsBody .analytics-card')]
-            .find(card => card.dataset.cardTitle === fullViewTitle);
-        if (restored) {
-            restored.classList.add('is-maximized');
-            const button = restored.querySelector('[data-card-action="maximize"]');
-            if (button) {
-                button.textContent = 'Exit full view';
-                button.title = 'Return this chart to the grid';
-            }
-        }
+    const card = [...container.querySelectorAll('.analytics-card')]
+        .find(candidate => candidate.querySelector(
+            '[data-competition-focus-input]'
+        ));
+    const body = card?.querySelector('.analytics-card-body');
+    if (!body || !activeAnalyticsView) {
+        renderAnalytics();
+        return;
     }
-    window.requestAnimationFrame(() => {
-        const analyticsBody = document.querySelector('#analyticsBody');
-        analyticsBody.scrollTop = scrollTop;
+    body.innerHTML = universityCompetitionChart(
+        activeAnalyticsView.universityCompetition || {}
+    );
+}
+
+function refreshAnalyticsLabels(container) {
+    container.querySelectorAll('[data-analytics-full-label]').forEach(label => {
+        const value = label.dataset.analyticsFullLabel || '';
+        const limit = Number(label.dataset.analyticsFullLabelLimit) || 52;
+        const text = shortLabel(value, limit);
+        const textNode = label.querySelector('[data-analytics-full-label-text]');
+        if (textNode) textNode.textContent = text;
+        else label.textContent = text;
     });
+    const programNetworkCard = [...container.querySelectorAll('.analytics-card')]
+        .find(card => card.dataset.cardTitle === 'University ↔ program network');
+    const programNetworkBody = programNetworkCard?.querySelector('.analytics-card-body');
+    if (programNetworkBody && activeAnalyticsView) {
+        programNetworkBody.innerHTML = networkChart(activeAnalyticsView.network || []);
+    }
+    const competitionCard = [...container.querySelectorAll('.analytics-card')]
+        .find(card => card.querySelector('[data-competition-focus-input]'));
+    const competitionBody = competitionCard?.querySelector('.analytics-card-body');
+    if (competitionBody && activeAnalyticsView) {
+        competitionBody.innerHTML = universityCompetitionChart(
+            activeAnalyticsView.universityCompetition || {}
+        );
+    }
+    allUniversityNetworkRenderer?.refreshLabels();
 }
 
 function applyCompetitionFocusInput(container) {
@@ -1761,12 +1803,51 @@ function resetCompetitionZoom(svg) {
     if (readout) readout.textContent = '100%';
 }
 
+function scheduleAllUniversityNetwork(container, competition) {
+    if (allUniversityNetworkObserver) {
+        allUniversityNetworkObserver.disconnect();
+        allUniversityNetworkObserver = null;
+    }
+    if (allUniversityNetworkVisibilityObserver) {
+        allUniversityNetworkVisibilityObserver.disconnect();
+        allUniversityNetworkVisibilityObserver = null;
+    }
+    allUniversityNetworkRenderer = null;
+    const root = container.querySelector('[data-all-network-root]');
+    if (!root) return;
+    const summary = root.querySelector('[data-all-network-cluster-summary]');
+    const start = () => {
+        if (root.dataset.networkInitialized === 'true') return;
+        root.dataset.networkInitialized = 'true';
+        if (allUniversityNetworkVisibilityObserver) {
+            allUniversityNetworkVisibilityObserver.disconnect();
+            allUniversityNetworkVisibilityObserver = null;
+        }
+        if (summary) summary.textContent = 'Preparing the network…';
+        window.requestAnimationFrame(() => window.setTimeout(() => {
+            initializeAllUniversityNetwork(container, competition);
+        }, 0));
+    };
+    if (!('IntersectionObserver' in window)) {
+        start();
+        return;
+    }
+    allUniversityNetworkVisibilityObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) start();
+    }, {root: container, rootMargin: '240px 0px'});
+    allUniversityNetworkVisibilityObserver.observe(root);
+}
+
 function initializeAllUniversityNetwork(container, competition) {
     const root = container.querySelector('[data-all-network-root]');
     if (!root) return;
     if (allUniversityNetworkObserver) {
         allUniversityNetworkObserver.disconnect();
         allUniversityNetworkObserver = null;
+    }
+    if (allUniversityNetworkVisibilityObserver) {
+        allUniversityNetworkVisibilityObserver.disconnect();
+        allUniversityNetworkVisibilityObserver = null;
     }
 
     const canvas = root.querySelector('[data-all-network-canvas]');
@@ -1879,6 +1960,7 @@ function initializeAllUniversityNetwork(container, competition) {
     let leidenBaseSeed = analyticsUi.networkSeed;
     let leidenDiagnostics = {};
     let leidenStarts = 3;
+    let clustersReady = false;
     function calculateClusterLayout(resolution) {
         if (!window.EdboLeiden) {
             throw new Error('The local Leiden module was not loaded.');
@@ -2041,8 +2123,8 @@ function initializeAllUniversityNetwork(container, competition) {
         nodes.forEach(node => {
             node.layouts.clusters = {x: node.x, y: node.y};
         });
+        clustersReady = true;
     }
-    calculateClusterLayout(analyticsUi.networkResolution);
     function calculateForceLayout() {
         const positions = nodes.map((node, index) => {
             const radius = .06 + .36 * Math.sqrt((index + 1) / Math.max(1, nodes.length));
@@ -2148,6 +2230,8 @@ function initializeAllUniversityNetwork(container, competition) {
         edgeLimit: analyticsUi.networkEdgeLimit === 'all'
             ? edges.length
             : Number(analyticsUi.networkEdgeLimit) || 1000,
+        labelLimit: Math.max(0, Math.min(150,
+            Number(analyticsUi.networkLabelLimit) || 0)),
         palette: analyticsUi.networkPalette,
         customColor: analyticsUi.networkCustomColor,
         sizeMetric: analyticsUi.networkSizeMetric,
@@ -2184,7 +2268,10 @@ function initializeAllUniversityNetwork(container, competition) {
         ? '#7897ad'
         : state.palette === 'custom'
             ? state.customColor
-            : palettes[state.palette][node.cluster % palettes[state.palette].length];
+            : palettes[state.palette][
+                (node.cluster >= 0 ? node.cluster : node.rank)
+                    % palettes[state.palette].length
+            ];
     const colorWithAlpha = (color, alpha) => {
         const normalized = String(color || '#55b5fa').replace('#', '');
         const value = Number.parseInt(normalized, 16);
@@ -2197,6 +2284,13 @@ function initializeAllUniversityNetwork(container, competition) {
     const legend = root.querySelector('[data-all-network-legend]');
     const legendContent = root.querySelector('[data-all-network-legend-content]');
     function renderClusterLegend() {
+        if (!clustersReady) {
+            clusterSummary.textContent = `${format(connectedNodes.length)} linked universities; Leiden clusters are calculated when the Clusters layout is selected.`;
+            legendContent.innerHTML = isolatedNames.size
+                ? `<span class="all-network-legend-isolates"><i></i><span>No links in selected period</span><strong>${format(isolatedNames.size)}</strong></span>`
+                : '';
+            return;
+        }
         const meaningfulClusterIndexes = clusterGroups
             .map((group, index) => group.some(node => !isIsolatedNode(node))
                 ? index
@@ -2367,6 +2461,10 @@ function initializeAllUniversityNetwork(container, competition) {
 
     function applyLayout(layout, focusName = null) {
         state.layout = layout;
+        if (layout === 'clusters' && !clustersReady) {
+            calculateClusterLayout(state.resolution);
+            renderClusterLegend();
+        }
         if (layout === 'radial') calculateRadialLayout(focusName || state.selected || nodes[0]?.name);
         for (const node of nodes) {
             const position = node.layouts[layout]
@@ -2542,7 +2640,7 @@ function initializeAllUniversityNetwork(container, competition) {
                 && node.cluster === state.selectedCluster
                 && (node === hubs[state.selectedCluster]
                     || (state.scale >= 1.8 && nodeRadius(node) >= 5)))
-            || (state.scale >= 2.2 && node.rank < 45)
+            || (state.scale >= 2.2 && node.rank < state.labelLimit)
         ).sort((left, right) =>
             nodeLayer(left) - nodeLayer(right)
             || right.rank - left.rank
@@ -2804,6 +2902,17 @@ function initializeAllUniversityNetwork(container, competition) {
         updateDetails();
         draw();
     });
+    const labelLimitInput = root.querySelector('[data-all-network-label-limit]');
+    const labelLimitValue = root.querySelector(
+        '[data-all-network-label-limit-value]'
+    );
+    labelLimitInput.addEventListener('input', event => {
+        state.labelLimit = Math.max(0, Math.min(150,
+            Number(event.target.value) || 0));
+        analyticsUi.networkLabelLimit = state.labelLimit;
+        labelLimitValue.textContent = String(state.labelLimit);
+        draw();
+    });
     const layoutSelect = root.querySelector('[data-all-network-layout]');
     const resolutionInput = root.querySelector('[data-all-network-resolution]');
     const resolutionValue = root.querySelector('[data-all-network-resolution-value]');
@@ -2916,6 +3025,9 @@ function initializeAllUniversityNetwork(container, competition) {
     updateDetails();
     applyLayout(state.layout);
     resize();
+    allUniversityNetworkRenderer = {
+        refreshLabels: draw
+    };
 }
 function openAnalyticsApplicants(title, candidates) {
     const applicants = candidates
@@ -3264,8 +3376,9 @@ function bindAnalyticsControls(container) {
             analyticsUi.networkSeed = 42;
             analyticsUi.networkRandomness = 0.01;
             analyticsUi.networkEdgeLimit = '1000';
+            analyticsUi.networkLabelLimit = 45;
             analyticsUi.networkSizeMetric = 'strength';
-            analyticsUi.networkLayout = 'clusters';
+            analyticsUi.networkLayout = 'force';
             analyticsUi.networkPalette = 'ocean';
             analyticsUi.networkCustomColor = '#55b5fa';
             analyticsUi.networkLegendCollapsed = false;
@@ -3306,7 +3419,7 @@ function bindAnalyticsControls(container) {
             applyAnalyticsSettings(container.querySelector('.analytics-workspace'));
         } else if (target.matches('[data-analytics-labels]')) {
             analyticsUi.fullLabels = target.checked;
-            renderAnalytics();
+            refreshAnalyticsLabels(container);
         } else if (target.matches('[data-date-start]')) {
             analyticsUi.startDate = target.value;
             if (analyticsUi.endDate && analyticsUi.startDate > analyticsUi.endDate) {
@@ -3893,21 +4006,20 @@ function buildFilteredAnalyticsFromFacts(data) {
         const rawAverageNmtScore = tuple[9];
         const averageNmtScore = rawAverageNmtScore == null
             ? null : Number(rawAverageNmtScore);
-        if (identity >= 0 && Number.isFinite(averageNmtScore)) {
+        if (identity >= 0 && reportPersonId > 0
+            && Number.isFinite(averageNmtScore)) {
             const identityAverages = nmtAveragesByIdentity.get(identity)
                 || new Set();
             identityAverages.add(averageNmtScore);
             nmtAveragesByIdentity.set(identity, identityAverages);
         }
-        if (identity >= 0) {
+        if (identity >= 0 && reportPersonId > 0) {
             const perfectCount = Number(tuple[10]) || 0;
             nmtPerfectCountByIdentity.set(identity, Math.max(
                 nmtPerfectCountByIdentity.get(identity) || 0,
                 perfectCount
             ));
-            if (reportPersonId > 0) {
-                nmtReportPersonIdByIdentity.set(identity, reportPersonId);
-            }
+            nmtReportPersonIdByIdentity.set(identity, reportPersonId);
         }
 
         if (priority > 0) {
@@ -4610,7 +4722,7 @@ function renderAnalytics() {
     }
     fitTreemapLabels(container);
     bindAnalyticsControls(container);
-    initializeAllUniversityNetwork(
+    scheduleAllUniversityNetwork(
         container,
         view.universityCompetition || {}
     );
